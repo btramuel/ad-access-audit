@@ -1,0 +1,14 @@
+# Audit output — never commit real run results (they contain live account names/DNs)
+IAM-Audit-Report_*.csv
+audit.csv
+*.log
+
+# Keep the sanitized sample
+!examples/sample-report.csv
+
+# Editor / OS junk
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
