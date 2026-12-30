@@ -115,14 +115,17 @@ Write-Host "Inactivity threshold: $InactiveDays days (cutoff $($cutoffDate.ToStr
 # up to ~2 weeks. Fine for an access review; for exact times you'd hit every DC.
 $userParams = @{
     Filter     = '*'
-    Properties = @('LastLogonDate', 'Enabled', 'whenCreated', 'DisplayName')
+        Properties = @(
+        'LastLogonDate', 'Enabled', 'whenCreated', 'DisplayName',
+        'PasswordNeverExpires', 'PasswordNotRequired', 'DoesNotRequirePreAuth', 'ServicePrincipalName'
+    )
 }
 if ($SearchBase) { $userParams['SearchBase'] = $SearchBase }
 
 $allUsers = Get-ADUser @userParams
 
-# --- Check 1: stale accounts ---
-# Only enabled ones — an enabled account nobody uses is a live credential at risk.
+# Check 1: stale accounts 
+# Only enabled ones, an enabled account nobody uses is a live credential at risk.
 # A null LastLogonDate means it's never logged on, which we treat as stale too.
 $staleCount = 0
 foreach ($user in $allUsers | Where-Object { $_.Enabled }) {
@@ -149,7 +152,7 @@ foreach ($user in $allUsers | Where-Object { $_.Enabled }) {
     }
 }
 
-# --- Check 2: disabled accounts still hanging around ---
+# Check 2: disabled accounts still hanging around 
 # Disabled but not removed = offboarding that stopped halfway. Just list them.
 $disabledCount = 0
 foreach ($user in $allUsers | Where-Object { -not $_.Enabled }) {
@@ -161,13 +164,13 @@ foreach ($user in $allUsers | Where-Object { -not $_.Enabled }) {
         -DistinguishedName $user.DistinguishedName))
 }
 
-# --- Check 3: privileged group membership ---
+# Check 3: privileged group membership 
 # -Recursive resolves nested groups down to the actual users, so inherited admin
 # rights aren't missed. For user members we pull Enabled/LastLogonDate too, so we
 # can flag the worst case: a stale or disabled account that's still privileged.
 $privCount = 0
 
-# Small helper so the normal members and the primary-group members below get the
+# Small helper so the normal members and the primary group members below get the
 # exact same risk flags and finding shape.
 function Add-PrivFinding {
     param(
@@ -193,7 +196,7 @@ function Add-PrivFinding {
 }
 
 foreach ($groupName in $PrivilegedGroups) {
-    # Resolve the group object once — we need its SID/RID for the primary-group check.
+    # Resolve the group object once, so we can use it for the primary group check.
     try {
         $group = Get-ADGroup -Identity $groupName -ErrorAction Stop
     }
@@ -235,7 +238,7 @@ foreach ($groupName in $PrivilegedGroups) {
             }
         }
         else {
-            # Computer or other object sitting in a privileged group — still worth listing.
+            # Computer or other object sitting in a privileged group, still worth listing.
             $findings.Add((New-Finding -Category 'PrivilegedMember' `
                 -SamAccountName $member.SamAccountName -Name $member.Name `
                 -Enabled $null -LastLogonDate $null `
@@ -244,7 +247,7 @@ foreach ($groupName in $PrivilegedGroups) {
         }
     }
 
-    # --- Primary-group members ---
+    # Primary-group members 
     # Get-ADGroupMember does NOT return users whose *primary group* is this group.
     # Setting a primary group to Domain Admins is a known trick to hide privileged
     # access, so we check primaryGroupID directly. Only real domain groups can be a
@@ -268,6 +271,53 @@ foreach ($groupName in $PrivilegedGroups) {
     }
 }
 
+# Check 4: account-config weaknesses 
+# Attack surface findings on enabled accounts. Each one is a UAC flag or an attribute
+# read straight off the user object we already pulled, no extra queries. An account
+# can trip more than one, and each gets its own row.
+$weakCount = 0
+foreach ($user in $allUsers | Where-Object { $_.Enabled }) {
+    $name = Get-FriendlyName $user
+
+    if ($user.PasswordNeverExpires) {
+        $weakCount++
+        $findings.Add((New-Finding -Category 'PwdNeverExpires' `
+            -SamAccountName $user.SamAccountName -Name $name `
+            -Enabled $user.Enabled -LastLogonDate $user.LastLogonDate `
+            -Details 'Password set to never expire' `
+            -DistinguishedName $user.DistinguishedName))
+    }
+
+    if ($user.PasswordNotRequired) {
+        $weakCount++
+        $findings.Add((New-Finding -Category 'PwdNotRequired' `
+            -SamAccountName $user.SamAccountName -Name $name `
+            -Enabled $user.Enabled -LastLogonDate $user.LastLogonDate `
+            -Details 'Account can have an empty password (PASSWD_NOTREQD)' `
+            -DistinguishedName $user.DistinguishedName))
+    }
+
+    if ($user.DoesNotRequirePreAuth) {
+        $weakCount++
+        $findings.Add((New-Finding -Category 'NoPreAuth' `
+            -SamAccountName $user.SamAccountName -Name $name `
+            -Enabled $user.Enabled -LastLogonDate $user.LastLogonDate `
+            -Details 'Kerberos pre-auth disabled - AS-REP roastable' `
+            -DistinguishedName $user.DistinguishedName))
+    }
+
+    # A user object (not a computer) carrying an SPN is the Kerberoasting target.
+    if ($user.ServicePrincipalName -and $user.ServicePrincipalName.Count -gt 0) {
+        $weakCount++
+        $spns = ($user.ServicePrincipalName -join ', ')
+        $findings.Add((New-Finding -Category 'KerberoastableSPN' `
+            -SamAccountName $user.SamAccountName -Name $name `
+            -Enabled $user.Enabled -LastLogonDate $user.LastLogonDate `
+            -Details "User account has SPN(s) - crackable offline: $spns" `
+            -DistinguishedName $user.DistinguishedName))
+    }
+}
+
 # --- CSV report ---
 if ($findings.Count -gt 0) {
     $findings |
@@ -288,6 +338,7 @@ Write-Host ("  Users examined            : {0}" -f $allUsers.Count)
 Write-Host ("  Stale (enabled, inactive) : {0}" -f $staleCount) -ForegroundColor Yellow
 Write-Host ("  Disabled accounts         : {0}" -f $disabledCount) -ForegroundColor Yellow
 Write-Host ("  Privileged memberships    : {0}" -f $privCount) -ForegroundColor Yellow
+Write-Host ("  Config weaknesses         : {0}" -f $weakCount) -ForegroundColor Yellow
 
 # The finding that matters most: privileged accounts that are also disabled/stale.
 $riskyPriv = $findings | Where-Object { $_.Category -eq 'PrivilegedMember' -and $_.Details -match 'WARNING' }
