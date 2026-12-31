@@ -79,6 +79,19 @@ Import-Module ActiveDirectory -ErrorAction Stop
 $findings   = [System.Collections.Generic.List[psobject]]::new()
 $cutoffDate = (Get-Date).AddDays(-$InactiveDays)
 
+# Per category severity + framework reference. New Finding looks each row up here so
+# the call sites stay clean. References are indicative MITRE ATT&CK / NIST pointers.
+$FindingMeta = @{
+    'Stale-Inactive'      = @{ Severity = 'Medium'; Reference = 'MITRE T1078 (Valid Accounts); NIST AC-2(3)' }
+    'Stale-NeverLoggedOn' = @{ Severity = 'Medium'; Reference = 'MITRE T1078 (Valid Accounts); NIST AC-2(3)' }
+    'Disabled'            = @{ Severity = 'Low';    Reference = 'NIST AC-2 (Account Management)' }
+    'PrivilegedMember'    = @{ Severity = 'Medium'; Reference = 'MITRE T1078.002 (Domain Accounts)' }
+    'PwdNeverExpires'     = @{ Severity = 'Medium'; Reference = 'NIST IA-5 (Authenticator Management)' }
+    'PwdNotRequired'      = @{ Severity = 'High';   Reference = 'MITRE T1078 (Valid Accounts); NIST IA-5' }
+    'NoPreAuth'           = @{ Severity = 'High';   Reference = 'MITRE T1558.004 (AS-REP Roasting)' }
+    'KerberoastableSPN'   = @{ Severity = 'High';   Reference = 'MITRE T1558.003 (Kerberoasting)' }
+}
+
 function New-Finding {
     param(
         [string]$Category,
@@ -89,13 +102,22 @@ function New-Finding {
         [string]$Details,
         [string]$DistinguishedName
     )
+    $meta      = $FindingMeta[$Category]
+    $severity  = if ($meta) { $meta.Severity }  else { 'Info' }
+    $reference = if ($meta) { $meta.Reference } else { '' }
+
+    # A privileged account that's also disabled or stale is worse than a clean one.
+    if ($Category -eq 'PrivilegedMember' -and $Details -match 'WARNING') { $severity = 'High' }
+
     [pscustomobject]@{
+        Severity          = $severity
         Category          = $Category
         SamAccountName    = $SamAccountName
         Name              = $Name
         Enabled           = $Enabled
         LastLogonDate     = $LastLogonDate
         Details           = $Details
+        Reference         = $reference
         DistinguishedName = $DistinguishedName
     }
 }
@@ -115,7 +137,7 @@ Write-Host "Inactivity threshold: $InactiveDays days (cutoff $($cutoffDate.ToStr
 # up to ~2 weeks. Fine for an access review; for exact times you'd hit every DC.
 $userParams = @{
     Filter     = '*'
-        Properties = @(
+    Properties = @(
         'LastLogonDate', 'Enabled', 'whenCreated', 'DisplayName',
         'PasswordNeverExpires', 'PasswordNotRequired', 'DoesNotRequirePreAuth', 'ServicePrincipalName'
     )
@@ -247,7 +269,7 @@ foreach ($groupName in $PrivilegedGroups) {
         }
     }
 
-    # Primary-group members 
+    # Primary group members 
     # Get-ADGroupMember does NOT return users whose *primary group* is this group.
     # Setting a primary group to Domain Admins is a known trick to hide privileged
     # access, so we check primaryGroupID directly. Only real domain groups can be a
@@ -318,15 +340,17 @@ foreach ($user in $allUsers | Where-Object { $_.Enabled }) {
     }
 }
 
+# Sort worst-first so the CSV and console both lead with what matters.
+$sevRank = @{ High = 0; Medium = 1; Low = 2; Info = 3 }
+$sorted  = @($findings | Sort-Object @{ Expression = { $sevRank[$_.Severity] } }, Category, Name)
+
 # --- CSV report ---
-if ($findings.Count -gt 0) {
-    $findings |
-        Sort-Object Category, Name |
-        Export-Csv -Path $OutputPath -NoTypeInformation -Encoding UTF8
+if ($sorted.Count -gt 0) {
+    $sorted | Export-Csv -Path $OutputPath -NoTypeInformation -Encoding UTF8
 }
 else {
     # Still write a header-only file so anything downstream doesn't break.
-    '"Category","SamAccountName","Name","Enabled","LastLogonDate","Details","DistinguishedName"' |
+    '"Severity","Category","SamAccountName","Name","Enabled","LastLogonDate","Details","Reference","DistinguishedName"' |
         Out-File -FilePath $OutputPath -Encoding UTF8
 }
 
@@ -339,13 +363,15 @@ Write-Host ("  Stale (enabled, inactive) : {0}" -f $staleCount) -ForegroundColor
 Write-Host ("  Disabled accounts         : {0}" -f $disabledCount) -ForegroundColor Yellow
 Write-Host ("  Privileged memberships    : {0}" -f $privCount) -ForegroundColor Yellow
 Write-Host ("  Config weaknesses         : {0}" -f $weakCount) -ForegroundColor Yellow
+# Wrap in @() so a zero match result counts as 0, not 1 ($null/.Count trap).
+$highList = @($sorted | Where-Object { $_.Severity -eq 'High' })
+Write-Host ("  High-severity findings    : {0}" -f $highList.Count) -ForegroundColor Red
 
-# The finding that matters most: privileged accounts that are also disabled/stale.
-$riskyPriv = $findings | Where-Object { $_.Category -eq 'PrivilegedMember' -and $_.Details -match 'WARNING' }
-if ($riskyPriv) {
-    Write-Host "`n  Privileged accounts needing attention:" -ForegroundColor Red
-    foreach ($r in $riskyPriv) {
-        Write-Host ("    - {0}: {1}" -f $r.SamAccountName, $r.Details)
+# Lead the reader straight to the high-severity stuff.
+if ($highList) {
+    Write-Host "`n  High-severity findings:" -ForegroundColor Red
+    foreach ($h in $highList) {
+        Write-Host ("    - [{0}] {1}: {2}" -f $h.Category, $h.SamAccountName, $h.Details)
     }
 }
 
