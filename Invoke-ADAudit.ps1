@@ -1,9 +1,10 @@
 <#
    Purpose
-     Read-only access-hygiene audit for Active Directory. Pulls every user once, then runs three checks
-     over them - stale (enabled but unused) accounts, disabled accounts still sitting in the directory,
-     and who actually has privileged group rights - and writes it all to one CSV plus a console summary.
-     Makes no changes to AD; it only reads.
+     Read-only access-hygiene audit for Active Directory. Pulls every user once, then runs four check
+     areas over them - stale (enabled but unused) accounts, disabled accounts still in the directory,
+     who actually holds privileged group rights, and account-config weaknesses (password and Kerberos
+     flags). Every finding gets a severity and an indicative MITRE ATT&CK / NIST 800-53 reference, and
+     it all goes to a console summary, a CSV, and a styled HTML report. Makes no changes to AD; it only reads.
 
      Meant to be run from a domain-joined box with RSAT by someone doing an access review.
 
@@ -26,6 +27,10 @@
      RID - the number on the end of a group's SID (Domain Admins is 512). it's what primaryGroupID stores, so
      we pull it off the SID to run the primary-group check.
 
+     config weaknesses - attack-surface flags read straight off the user object: password-never-expires,
+     password-not-required, no Kerberos pre-auth (AS-REP roastable), and user accounts with an SPN
+     (Kerberoastable). enabled accounts only, and one account can trip more than one.
+
      read-only - the whole point. every call is a Get-*; nothing here sets, disables, or removes anything.
 
    Inputs
@@ -33,16 +38,18 @@
      - PrivilegedGroups - which groups to enumerate. sensible defaults provided
      - OutputPath - where the CSV goes. defaults to a timestamped file in the current folder
      - SearchBase - optional OU distinguished name to scope the user checks
+     - NoHtml - skip the HTML report and only write the CSV
      - ActiveDirectory module (RSAT) - required; the script checks for it and tells you how to install it if missing
      - AD itself - read through Get-ADUser, Get-ADGroup, and Get-ADGroupMember
 
    Output
-     - A CSV report, one row per finding, same shape across all three checks
-     - A console summary with the counts and a highlighted list of privileged accounts that are disabled or stale
+     - A CSV report, one row per finding, same shape across every check, sorted worst-first by severity
+     - A styled, severity-colored HTML report written next to the CSV (unless -NoHtml)
+     - A console summary with the counts and the high-severity findings called out
      - If there are no findings, still writes a header-only CSV so anything downstream doesn't break
 
    Example
-     .\Invoke-IAMAudit.ps1 -InactiveDays 60 -OutputPath .\audit.csv
+     .\Invoke-ADAudit.ps1 -InactiveDays 60 -OutputPath .\audit.csv
 #>
 
 [CmdletBinding()]
