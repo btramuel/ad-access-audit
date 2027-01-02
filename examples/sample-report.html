@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AD Access-Hygiene Audit - studentlab.local</title>
+<style>
+  body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; background: #f4f6f8; color: #1c2733; }
+  header { background: #1f3a5f; color: #fff; padding: 24px 32px; }
+  header h1 { margin: 0 0 4px; font-size: 20px; }
+  header .meta { font-size: 13px; opacity: .85; }
+  .tiles { display: flex; gap: 16px; padding: 24px 32px 0; flex-wrap: wrap; }
+  .tile { background: #fff; border: 1px solid #e1e6ea; border-radius: 8px; padding: 14px 18px; min-width: 110px; }
+  .tile .n { font-size: 24px; font-weight: 600; }
+  .tile .l { font-size: 12px; color: #6b7785; text-transform: uppercase; letter-spacing: .04em; }
+  table { width: calc(100% - 64px); margin: 24px 32px 40px; border-collapse: collapse; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid #eceff1; font-size: 13px; vertical-align: top; }
+  th { background: #1f3a5f; color: #fff; }
+  tr:nth-child(even) td { background: #fafbfc; }
+  .sev { color: #fff; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; }
+  .mono { font-family: Consolas, monospace; }
+  .ref { color: #556; font-size: 12px; }
+  footer { padding: 0 32px 32px; color: #8a97a3; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AD Access-Hygiene Audit</h1>
+  <div class="meta">Domain: studentlab.local &nbsp;|&nbsp; Generated: 2027-01-01 20:26 &nbsp;|&nbsp; Inactivity threshold: 90 days &nbsp;|&nbsp; Read-only</div>
+</header>
+<div class="tiles">
+  <div class="tile"><div class="n">12</div><div class="l">Users examined</div></div>
+  <div class="tile"><div class="n">13</div><div class="l">Total findings</div></div>
+  <div class="tile"><div class="n" style="color:#c0392b">4</div><div class="l">High</div></div>
+  <div class="tile"><div class="n" style="color:#d68910">7</div><div class="l">Medium</div></div>
+  <div class="tile"><div class="n" style="color:#7f8c8d">2</div><div class="l">Low</div></div>
+</div>
+<table>
+  <thead>
+    <tr><th>Severity</th><th>Category</th><th>Account</th><th>Name</th><th>Details</th><th>Reference</th></tr>
+  </thead>
+  <tbody>
+      <tr>
+        <td><span class="sev" style="background:#c0392b">High</span></td>
+        <td>KerberoastableSPN</td>
+        <td class="mono">svc-sql</td>
+        <td>svc-sql</td>
+        <td>User account has SPN(s) - crackable offline: MSSQLSvc/dc01.studentlab.local:1433</td>
+        <td class="ref">MITRE T1558.003 (Kerberoasting)</td>
+      </tr>
+      <tr>
+        <td><span class="sev" style="background:#c0392b">High</span></td>
+        <td>NoPreAuth</td>
+        <td class="mono">j.carter</td>
+        <td>Jordan Carter</td>
+        <td>Kerberos pre-auth disabled - AS-REP roastable</td>
+        <td class="ref">MITRE T1558.004 (AS-REP Roasting)</td>
+      </tr>
+      <tr>
+        <td><span class="sev" style="background:#c0392b">High</span></td>
+        <td>PrivilegedMember</td>
+        <td class="mono">oldadmin</td>
+        <td>Former Admin</td>
+        <td>Member of &#x27;Enterprise Admins&#x27; (via member) [WARNING: disabled but still privileged]</td>
+        <td class="ref">MITRE T1078.002 (Domain Accounts)</td>
+      </tr>
+      <tr>
+        <td><span class="sev" style="background:#c0392b">High</span></td>
+        <td>PwdNotRequired</td>
+        <td class="mono">svc-legacy</td>
+        <td>svc-legacy</td>
+        <td>Account can have an empty password (PASSWD_NOTREQD)</td>
+        <td class="ref">MITRE T1078 (Valid Accounts); NIST IA-5</td>
+      </tr>
+      <tr>
+        <td><span class="sev" style="background:#d68910">Medium</span></td>
+        <td>PrivilegedMember</td>
+        <td class="mono">Administrator</td>
+        <td>Administrator</td>
+        <td>Member of &#x27;Domain Admins&#x27; (via member)</td>
+        <td class="ref">MITRE T1078.002 (Domain Accounts)</td>
+      </tr>
+      <tr>
+        <td><span class="sev" style="background:#d68910">Medium</span></td>
+        <td>PrivilegedMember</td>
+        <td class="mono">a.nguyen</td>
+        <td>Alice Nguyen</td>
+        <td>Member of &#x27;IT-Admins&#x27; (via member)</td>
+        <td class="ref">MITRE T1078.002 (Domain Accounts)</td>
+      </tr>
+      <tr>
+        <td><span class="sev" style="background:#d68910">Medium</span></td>
+        <td>PwdNeverExpires</td>
+        <td class="mono">a.nguyen</td>
+        <td>Alice Nguyen</td>
+        <td>Password set to never expire</td>
+        <td class="ref">NIST IA-5 (Authenticator Management)</td>
+      </tr>
+      <tr>
+        <td><span class="sev" style="background:#d68910">Medium</span></td>
+        <td>PwdNeverExpires</td>
+        <td class="mono">svc-backup</td>
+        <td>svc-backup</td>
+        <td>Password set to never expire</td>
+        <td class="ref">NIST IA-5 (Authenticator Management)</td>
+      </tr>
+      <tr>
+        <td><span class="sev" style="background:#d68910">Medium</span></td>
+        <td>Stale-Inactive</td>
+        <td class="mono">m.reed</td>
+        <td>Marcus Reed</td>
+        <td>Inactive ~200 days (&gt;= 90)</td>
+        <td class="ref">MITRE T1078 (Valid Accounts); NIST AC-2(3)</td>
+      </tr>
+      <tr>
+        <td><span class="sev" style="background:#d68910">Medium</span></td>
+        <td>Stale-Inactive</td>
+        <td class="mono">p.white</td>
+        <td>Paul White</td>
+        <td>Inactive ~119 days (&gt;= 90)</td>
+        <td class="ref">MITRE T1078 (Valid Accounts); NIST AC-2(3)</td>
+      </tr>
+      <tr>
+        <td><span class="sev" style="background:#d68910">Medium</span></td>
+        <td>Stale-NeverLoggedOn</td>
+        <td class="mono">svc-report</td>
+        <td>svc-report</td>
+        <td>Enabled but never logged on (created 2026-05-10)</td>
+        <td class="ref">MITRE T1078 (Valid Accounts); NIST AC-2(3)</td>
+      </tr>
+      <tr>
+        <td><span class="sev" style="background:#7f8c8d">Low</span></td>
+        <td>Disabled</td>
+        <td class="mono">j.doe</td>
+        <td>Jane Doe</td>
+        <td>Disabled but still in the directory</td>
+        <td class="ref">NIST AC-2 (Account Management)</td>
+      </tr>
+      <tr>
+        <td><span class="sev" style="background:#7f8c8d">Low</span></td>
+        <td>Disabled</td>
+        <td class="mono">t.fisher</td>
+        <td>Tom Fisher</td>
+        <td>Disabled but still in the directory</td>
+        <td class="ref">NIST AC-2 (Account Management)</td>
+      </tr>
+  </tbody>
+</table>
+<footer>Generated by Invoke-ADAudit.ps1 - read-only AD access-hygiene audit. Framework references are indicative mappings (MITRE ATT&CK / NIST 800-53), not a formal compliance assessment.</footer>
+</body>
+</html>
